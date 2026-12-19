@@ -10,6 +10,8 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <script src="catalog.js"></script>
 <script src="lib/qrcode.js" defer></script>
+<script src="firebase-config.js" defer></script>
+<script src="sync.js" defer></script>
 <style>
 :root{
   --bg:#f6f2ea; --card:#fffdf8; --ink:#231d17; --muted:#6f655a; --line:#e2d9ca;
@@ -226,9 +228,35 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
       <input id="opId" placeholder="Your Paizo Organized Play number" inputmode="numeric">
       <p class="hint">Character numbers are added per character (e.g. 2001).</p>
     </div>
+    <div class="card" id="syncCard">
+      <h2>Sync</h2>
+      <p class="hint" style="margin-top:0" id="syncStatus">Checking…</p>
+      <div id="syncOut" hidden>
+        <label for="syncEmail">Email</label>
+        <input id="syncEmail" type="email" autocomplete="username" placeholder="you@example.com">
+        <label for="syncPass">Password</label>
+        <input id="syncPass" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+        <div class="btnrow" style="margin-top:12px">
+          <button class="btn" id="syncSignIn">Sign in</button>
+          <button class="btn ghost" id="syncSignUp">Create account</button>
+        </div>
+        <div class="btnrow" style="margin-top:8px">
+          <button class="btn ghost" id="syncGoogle">Sign in with Google</button>
+        </div>
+        <button class="btn small ghost" id="syncReset" style="margin-top:8px;border:0">Forgot password?</button>
+        <p class="hint">Use the same account on your phone and computer. Your data on this device is kept and merged in when you sign in.</p>
+      </div>
+      <div id="syncIn" hidden>
+        <div class="btnrow" style="margin-top:8px">
+          <button class="btn" id="syncNow">Sync now</button>
+          <button class="btn ghost" id="syncSignOut">Sign out</button>
+        </div>
+        <p class="hint">Signing out stops syncing. Your data stays on this device.</p>
+      </div>
+    </div>
     <div class="card">
       <h2>Backup</h2>
-      <p class="hint">Everything is stored only on this device. Export a backup now and then, and use it to move to another phone or computer.</p>
+      <p class="hint">Saved on this device (and in the cloud if Sync is on). Export a backup now and then anyway.</p>
       <div class="actions" style="justify-content:flex-start">
         <button class="btn" id="exportBtn">Export JSON</button>
         <button class="btn ghost" id="exportCsv">Export CSV</button>
@@ -453,7 +481,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   const seasonLabel = s => `Season ${s}${SEASONS[s] ? ' · ' + SEASONS[s] : ''}`;
 
   // ---------- storage ----------
-  const blank = () => ({ version: 2, opId: '', myName: '', characters: [], sessions: [], table: [], tableIncludeMe: true });
+  const blank = () => ({ version: 2, opId: '', myName: '', characters: [], sessions: [], table: [], tableIncludeMe: true, tombs: {}, settingsU: 0 });
   let db = blank();
   try { const raw = localStorage.getItem(KEY); if (raw) db = Object.assign(blank(), JSON.parse(raw)); } catch (e) {}
   function migrate() {
@@ -462,7 +490,63 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     db.table.forEach(p => { p.played = (p.played || []).map(norm); });
   }
   migrate();
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Could not save on this device'); } };
+
+  // ---------- change tracking (used by sync) ----------
+  // Every character, session and table player carries u = when it last changed.
+  // Deleted records leave a tombstone in db.tombs so a deletion can sync too.
+  const COLLS = ['characters', 'sessions', 'table'], SETTINGS = ['opId', 'myName', 'tableIncludeMe'];
+  const strip = r => { const { u, ...rest } = r; return JSON.stringify(rest); };
+  function snapshot() {
+    const m = new Map();
+    COLLS.forEach(c => (db[c] || []).forEach(r => m.set(c + '/' + r.id, strip(r))));
+    m.set('settings/main', JSON.stringify(SETTINGS.map(k => db[k])));
+    return m;
+  }
+  let snap = snapshot();
+  const writeLocal = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { toast('Could not save on this device'); } };
+  function save() {
+    if (!db.tombs || typeof db.tombs !== 'object') db.tombs = {};
+    const now = Date.now(), cur = snapshot(), changed = [];
+    cur.forEach((v, k) => {
+      if (snap.get(k) === v) return;
+      changed.push(k); delete db.tombs[k];
+      const [c, id] = k.split('/');
+      if (c === 'settings') db.settingsU = now; else { const r = db[c].find(x => x.id === id); if (r) r.u = now; }
+    });
+    snap.forEach((v, k) => { if (!cur.has(k)) { db.tombs[k] = now; changed.push(k); } });
+    snap = cur;
+    writeLocal();
+    if (changed.length) window.dispatchEvent(new CustomEvent('pfs:changed', { detail: changed }));
+  }
+  // Everything this device holds, in sync form: { k: 'sessions/abc', d: record or null if deleted, u }
+  function localRecords() {
+    const out = [];
+    COLLS.forEach(c => (db[c] || []).forEach(r => { const { u, ...d } = r; out.push({ k: c + '/' + r.id, d, u: u || 0 }); }));
+    Object.entries(db.tombs || {}).forEach(([k, u]) => out.push({ k, d: null, u }));
+    out.push({ k: 'settings/main', d: Object.fromEntries(SETTINGS.map(s => [s, db[s]])), u: db.settingsU || 0 });
+    return out;
+  }
+  // Apply changes from another device. Only newer versions win.
+  function applyRemote(list) {
+    if (!db.tombs || typeof db.tombs !== 'object') db.tombs = {};
+    let n = 0;
+    list.forEach(({ k, d, u }) => {
+      const [c, id] = String(k).split('/'); u = +u || 0;
+      if (c === 'settings') {
+        if (d && u > (db.settingsU || 0)) { SETTINGS.forEach(s => { if (s in d) db[s] = d[s]; }); db.settingsU = u; n++; }
+        return;
+      }
+      if (!COLLS.includes(c) || !id) return;
+      const arr = db[c], i = arr.findIndex(r => r.id === id);
+      const localU = i >= 0 ? (arr[i].u || 0) : (db.tombs[k] || 0);
+      if (u <= localU) return;
+      if (d) { const rec = { ...d, id, u }; if (i >= 0) arr[i] = rec; else arr.push(rec); delete db.tombs[k]; }
+      else { if (i >= 0) arr.splice(i, 1); db.tombs[k] = u; }
+      n++;
+    });
+    if (n) { migrate(); snap = snapshot(); writeLocal(); render(); }
+    return n;
+  }
   const charName = id => (db.characters.find(c => c.id === id) || {}).name || '—';
 
   // ---------- chronicle math ----------
@@ -1059,7 +1143,8 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     e.target.value = '';
   });
   $('#wipeBtn').onclick = () => {
-    if (!confirm('Erase all characters, sessions and table players on this device? Export a backup first if unsure.')) return;
+    const synced = window.PFS_SYNC && window.PFS_SYNC.signedIn;
+    if (!confirm(`Erase all characters, sessions and table players${synced ? ' — on this device AND every device synced to your account' : ' on this device'}? Export a backup first if unsure.`)) return;
     if (prompt('Type ERASE to confirm') !== 'ERASE') return;
     db = blank(); save(); render(); toast('All data erased');
   };
@@ -1105,7 +1190,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     }
     // Ask the server for every app file and report the ones that aren't there.
     async function missingFiles() {
-      const files = ['index.html', 'sw.js', 'catalog.js', 'manifest.json', 'lib/qrcode.js', 'lib/jsQR.js', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+      const files = ['index.html', 'sw.js', 'catalog.js', 'manifest.json', 'sync.js', 'firebase-config.js', 'lib/firebase.js', 'lib/qrcode.js', 'lib/jsQR.js', 'icon.svg', 'icon-192.png', 'icon-512.png'];
       const res = await Promise.all(files.map(f => fetch(f, { cache: 'no-store', method: 'HEAD' }).then(r => r.ok ? null : `${f} (${r.status})`).catch(() => undefined)));
       if (res.every(r => r === undefined)) return null; // couldn't reach the server at all
       return res.filter(Boolean);
@@ -1156,6 +1241,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     setInterval(() => check(false), 60 * 60 * 1000);
   }
   window.__pfs = { norm, parseShare, buildShare, parseCodes, get db() { return db; } }; // for debugging
+  window.PFS = { localRecords, applyRemote, toast }; // used by sync.js
 })();
 </script>
 </body>

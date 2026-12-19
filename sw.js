@@ -3,10 +3,12 @@
 //  every time you upload changed files. That's what tells
 //  installed copies there's a new version to offer.
 // ============================================================
-const VERSION = 'v7';
+const VERSION = 'v8';
 const CACHE = 'pfs-tracker-' + VERSION;
 const CORE = ['./', './index.html', './catalog.js'];   // app can't run without these
-const EXTRA = ['./manifest.json', './lib/qrcode.js', './lib/jsQR.js', './icon.svg', './icon-192.png', './icon-512.png'];
+const EXTRA = ['./manifest.json', './sync.js', './firebase-config.js', './lib/firebase.js', './lib/qrcode.js', './lib/jsQR.js', './icon.svg', './icon-192.png', './icon-512.png'];
+// Always fetched fresh when online, so editing your Firebase settings doesn't need a version bump.
+const NETWORK_FIRST = ['firebase-config.js'];
 
 // Download the new version in the background. It waits until the
 // person taps "Update" in the app (or on first install, starts right away).
@@ -35,6 +37,13 @@ self.addEventListener('message', e => {
 // until the person chooses to update. Anything not cached goes to the network.
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  const path = new URL(e.request.url).pathname;
+  if (NETWORK_FIRST.some(f => path.endsWith('/' + f))) {
+    e.respondWith(caches.open(CACHE).then(c => fetch(e.request, { cache: 'no-store' })
+      .then(r => { if (r.ok) c.put(e.request, r.clone()); return r; })
+      .catch(() => c.match(e.request, { ignoreSearch: true }))));
+    return;
+  }
   e.respondWith(
     caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true }).then(hit => hit || fetch(e.request).catch(() => c.match('./index.html'))))
   );
