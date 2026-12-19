@@ -1,8 +1,9 @@
 // Pathfinder Society (2e) scenario catalog.
 // Sources: Paizo store season listings and PathfinderWiki season pages, compiled Oct 2026.
-// Format: [code, title, minLevel, maxLevel]  (null levels = unknown, matches any level)
+// Format: [code, title, minLevel, maxLevel, flags]  (null levels = unknown, matches any level)
+// flags (optional): 'R' = repeatable (can be played for credit again), 'X' = retired (no longer legal for credit)
 // To add a new release, append a line in the same format and bump VERSION in sw.js.
-window.PFS_CATALOG_UPDATED = '2026-10-22';
+window.PFS_CATALOG_UPDATED = '2026-12-18';
 window.PFS_SEASONS = {
   1: 'Year of the Open Road', 2: "Year of Corruption's Reach", 3: 'Year of Shattered Sanctuaries',
   4: 'Year of Boundless Wonder', 5: 'Year of Unfettered Exploration', 6: 'Year of Immortal Influence',
@@ -181,5 +182,34 @@ window.PFS_CATALOG = [
   ['8-05', "A Shark's Guide to Piracy", 1, 2],
   ['8-06', 'Falling Sparks', 5, 6],
   ['8-07', 'In the Halls of Dead Justice', 7, 8],
-  ['8-08', 'Treatise on the Study of Clockwork', 5, 6]
+  ['8-08', 'Treatise on the Study of Clockwork', 5, 6],
+
+  // Quests — Series 1 (#1–13, 2019–20) and Series 2 (#14–27, 2023–25). #27 was announced as the final quest.
+  ['Q1', "The Sandstone Secret", 1, 4, 'R'],
+  ['Q2', "Unforgiving Fire", 1, 4],
+  ['Q3', "Grehunde's Gorget", 1, 4],
+  ['Q4', "Port Peril Pub Crawl", 1, 4, 'R'],
+  ['Q5', "The Dragon Who Stole Evoking Day", 3, 6],
+  ['Q6', "Archaeology in Aspenthar", 1, 4],
+  ['Q7', "A Curious Claim", 3, 6],
+  ['Q8', "Shadows of the Black Sovereign", 3, 6],
+  ['Q9', "Wayfinder Origins", 3, 6, 'R'],
+  ['Q10', "The Broken Scales", 1, 4],
+  ['Q11', "A Parchment Tree", 1, 4],
+  ['Q12', "Putrid Seeds", 3, 6, 'X'],
+  ['Q13', "Falcons' Descent", 1, 4],
+  ['Q14', "The Swordlord's Challenge", 1, 4, 'R'],
+  ['Q15', "In the Footsteps of Horror", 1, 4, 'R'],
+  ['Q16', "The Winter Queen's Dollhouse", 1, 4, 'R'],
+  ['Q17', "Escorting a Mirage", 1, 4, 'R'],
+  ['Q18', "Student Exchange", 1, 4, 'R'],
+  ['Q19', "The Elsewhere Feast", 1, 4, 'R'],
+  ['Q20', "The Dacilane Academy's Show Must Go On", 1, 4, 'R'],
+  ['Q21', "Infernal Infiltration", 1, 4, 'R'],
+  ['Q22', "Friends in Need", 1, 4, 'R'],
+  ['Q23', "Lacking Respect", 1, 4, 'R'],
+  ['Q24', "Tanuki Trouble", 1, 4, 'R'],
+  ['Q25', "The Greengold Dilemma", 1, 4, 'R'],
+  ['Q26', "Dragon's Plea", 1, 4, 'R'],
+  ['Q27', "Within the Glacier", 1, 4, 'R']
 ];

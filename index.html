@@ -141,7 +141,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   <section id="check" class="on">
     <div class="card">
       <h2>Have I played this?</h2>
-      <input id="checkInput" class="big" placeholder="e.g. 4-14, Intro 1" autocomplete="off" autocapitalize="characters" list="codeList">
+      <input id="checkInput" class="big" placeholder="e.g. 4-14, Q9" autocomplete="off" autocapitalize="characters" list="codeList">
       <div id="checkResult"></div>
     </div>
     <div class="card">
@@ -423,27 +423,33 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   const pad2 = n => String(n).padStart(2, '0');
 
   // ---------- code normalization ----------
-  // "#4-14", "4-014", "pfs 4-14" -> "4-14"; "1-1" -> "1-01"; "intro 1" -> "INTRO1"; "q 12" -> "Q12"
+  // "#4-14", "4-014", "pfs 4-14" -> "4-14"; "1-1" -> "1-01"; "intro 1" -> "INTRO1"
+  // quests: "Q9", "q 09", "Quest #9", "Q-9", "#Q1-09", "1-Q9" -> "Q9"
   function norm(code) {
-    let c = String(code || '').toUpperCase().replace(/PFS2?|SCENARIO|#|\s/g, '');
-    let m = c.match(/^(\d+)[-–.](\d+)$/);
+    let c = String(code || '').toUpperCase().replace(/PFS2?|SCENARIO|#|\s/g, '').replace(/^QUEST/, 'Q');
+    let m = c.match(/^(?:\d+-)?Q-?(?:\d+-)?0*(\d+)$/);
+    if (m) return `Q${+m[1]}`;
+    m = c.match(/^(\d+)[-–.](\d+)$/);
     if (m) return `${+m[1]}-${pad2(+m[2])}`;
     m = c.match(/^([A-Z]+)0*(\d+)$/);
     if (m) return `${m[1]}${+m[2]}`;
     return c;
   }
   const seasonOf = key => { const m = String(key).match(/^(\d+)-(\d+)$/); return m ? +m[1] : null; };
-  const numOf = key => { const m = String(key).match(/-(\d+)$/); return m ? +m[1] : 0; };
+  const numOf = key => { const m = String(key).match(/(\d+)$/); return m ? +m[1] : 0; };
+  const isQuest = key => /^Q\d+$/.test(key);
 
   // ---------- catalog ----------
   const SEASONS = window.PFS_SEASONS || {};
   const CAT = new Map();
-  (window.PFS_CATALOG || []).forEach(([code, title, lmin, lmax]) => CAT.set(norm(code), { key: norm(code), code, title, lmin, lmax, season: seasonOf(norm(code)) }));
+  (window.PFS_CATALOG || []).forEach(([code, title, lmin, lmax, flags = '']) => CAT.set(norm(code), { key: norm(code), code, title, lmin, lmax, season: seasonOf(norm(code)), rep: flags.includes('R'), retired: flags.includes('X') }));
   const CATLIST = [...CAT.values()];
   const disp = key => (CAT.get(key) || {}).code || key;
   const lvls = c => c && c.lmin != null ? `levels ${c.lmin}–${c.lmax}` : '';
   const fitsLevel = (c, L) => !L || c.lmin == null || (L >= c.lmin && L <= c.lmax);
   const seasonNums = [...new Set(CATLIST.map(c => c.season).filter(s => s !== null))].sort((a, b) => b - a);
+  const isRep = key => !!(CAT.get(key) || {}).rep;
+  const inSeason = (c, S) => !S || (S === 'Q' ? isQuest(c.key) : String(c.season) === S);
   const seasonLabel = s => `Season ${s}${SEASONS[s] ? ' · ' + SEASONS[s] : ''}`;
 
   // ---------- storage ----------
@@ -507,9 +513,10 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   // ---------- static UI fill ----------
   $('#codeList').innerHTML = CATLIST.map(c => `<option value="${esc(c.code)}">${esc(c.title)}</option>`).join('');
   document.querySelectorAll('.seasonSel').forEach(sel => {
-    sel.innerHTML = `<option value="">All seasons</option>` + seasonNums.map(s => `<option value="${s}">${esc(seasonLabel(s))}</option>`).join('');
+    sel.innerHTML = `<option value="">All seasons</option>` + seasonNums.map(s => `<option value="${s}">${esc(seasonLabel(s))}</option>`).join('') + `<option value="Q">Quests</option>`;
   });
-  $('#catInfo').textContent = `${CATLIST.length} scenarios through Season ${seasonNums[0] || '?'}, updated ${window.PFS_CATALOG_UPDATED || '?'}. Quests, bounties and newer releases can still be logged by number — they just won't have titles filled in.`;
+  const qCount = CATLIST.filter(c => isQuest(c.key)).length;
+  $('#catInfo').textContent = `${CATLIST.length - qCount} scenarios through Season ${seasonNums[0] || '?'} and ${qCount} quests, updated ${window.PFS_CATALOG_UPDATED || '?'}. Repeatable quests never count as "already played", and retired ones are left out of suggestions. Bounties and newer releases can still be logged by number — they just won't have titles filled in.`;
 
   // ---------- tabs ----------
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
@@ -522,9 +529,9 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   function statusFor(code) {
     const key = norm(code);
     const hits = db.sessions.filter(s => s.key === key);
-    return { key, hits, played: hits.filter(s => s.role === 'player'), gmd: hits.filter(s => s.role === 'gm'), repeatable: hits.some(s => s.repeatable) };
+    return { key, hits, played: hits.filter(s => s.role === 'player'), gmd: hits.filter(s => s.role === 'gm'), repeatable: hits.some(s => s.repeatable) || isRep(key) };
   }
-  const myPlayedSet = () => new Set(db.sessions.filter(s => s.role === 'player' && !s.repeatable).map(s => s.key));
+  const myPlayedSet = () => new Set(db.sessions.filter(s => s.role === 'player' && !s.repeatable && !isRep(s.key)).map(s => s.key));
   const myGmSet = () => new Set(db.sessions.filter(s => s.role === 'gm').map(s => s.key));
 
   function statusHTML(code) {
@@ -533,7 +540,8 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     const cat = CAT.get(st.key);
     const title = cat ? cat.title : (st.hits.find(h => h.title) || {}).title;
     const head = `${esc(disp(st.key))}${title ? ' — ' + esc(title) : ''}`;
-    const lv = cat && cat.lmin != null ? `<br>${esc(lvls(cat))}` : '';
+    const lv = (cat && cat.lmin != null ? `<br>${esc(lvls(cat))}` : '')
+      + (cat && cat.retired ? '<br><b>Retired</b> — no longer playable for Society credit.' : cat && cat.rep ? '<br>Repeatable — can be replayed for credit.' : '');
     const line = h => `${h.role === 'gm' ? "GM'd" : 'Played'} ${esc(h.date)} · credit: ${esc(charName(h.charId))}`;
     if (!st.hits.length) {
       const extra = cat ? '' : '<br>Not in the scenario catalog — double-check the number.';
@@ -545,7 +553,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     return `<div class="status s-warn">${head} · GM'd, not played<small>${detail}</small></div>`;
   }
 
-  const scenRow = (c, extra = '') => `<li class="item"><div class="code">${esc(c.code)}</div><div style="flex:1;min-width:0"><div>${esc(c.title)}</div><div class="meta">${esc(lvls(c))}${extra}</div></div></li>`;
+  const scenRow = (c, extra = '') => `<li class="item"><div class="code">${esc(c.code)}</div><div style="flex:1;min-width:0"><div>${esc(c.title)}</div><div class="meta">${esc(lvls(c))}${c.rep ? ' · <span class="tag pl">repeatable</span>' : ''}${extra}</div></div></li>`;
   const LIMIT = 15, expanded = {};
   const capped = (id, rows) => rows.length <= LIMIT || expanded[id] ? rows.join('')
     : rows.slice(0, LIMIT).join('') + `<li class="item" style="justify-content:center"><button class="btn small ghost" data-more="${id}">Show all ${rows.length}</button></li>`;
@@ -564,14 +572,16 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     // by season: full catalog per season, plus anything logged that's not in the catalog
     const chipCls = k => { const p = pl.has(k) || db.sessions.some(s => s.key === k && s.role === 'player'), g = gm.has(k); return p && g ? 'both' : p ? 'pl' : g ? 'gm' : ''; };
     const groups = seasonNums.map(s => ({ label: seasonLabel(s), items: CATLIST.filter(c => c.season === s).map(c => c.key) }));
-    const intros = CATLIST.filter(c => c.season === null).map(c => c.key);
+    const quests = CATLIST.filter(c => isQuest(c.key)).sort((a, b) => numOf(a.key) - numOf(b.key)).map(c => c.key);
+    if (quests.length) groups.push({ label: 'Quests', items: quests });
+    const intros = CATLIST.filter(c => c.season === null && !isQuest(c.key)).map(c => c.key);
     if (intros.length) groups.push({ label: 'Intros & specials', items: intros });
     const extra = [...keys].filter(k => !CAT.has(k)).sort((a, b) => (seasonOf(b) ?? -1) - (seasonOf(a) ?? -1) || numOf(a) - numOf(b) || a.localeCompare(b));
-    if (extra.length) groups.push({ label: 'Other logged (quests, bounties, newer)', items: extra });
+    if (extra.length) groups.push({ label: 'Other logged (bounties, newer)', items: extra });
     $('#seasons').innerHTML = groups.map(g => {
       const done = g.items.filter(k => keys.has(k)).length;
       return `<details class="season"${done ? ' open' : ''}><summary>${esc(g.label)} <span class="meta">${done}/${g.items.length}</span></summary>
-        <div class="chips">${g.items.map(k => `<span class="chip ${chipCls(k)}" data-code="${esc(k)}" title="${esc((CAT.get(k) || {}).title || '')}">${esc(disp(k))}</span>`).join('')}</div></details>`;
+        <div class="chips">${g.items.map(k => `<span class="chip ${chipCls(k)}" data-code="${esc(k)}" title="${esc(((CAT.get(k) || {}).title || '') + ((CAT.get(k) || {}).retired ? ' (retired)' : ''))}"${(CAT.get(k) || {}).retired ? ' style="opacity:.5;text-decoration:line-through"' : ''}>${esc(disp(k))}</span>`).join('')}</div></details>`;
     }).join('');
 
     renderFind(pl, gm);
@@ -623,7 +633,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   function renderFind(pl, gm) {
     fillFindChars();
     const L = +$('#fLevel').value || 0, S = $('#fSeason').value, hideGm = $('#fHideGm').checked;
-    const res = CATLIST.filter(c => !pl.has(c.key) && fitsLevel(c, L) && (!S || String(c.season) === S) && !(hideGm && gm.has(c.key))).sort(sortScen);
+    const res = CATLIST.filter(c => !c.retired && !pl.has(c.key) && fitsLevel(c, L) && inSeason(c, S) && !(hideGm && gm.has(c.key) && !c.rep)).sort(sortScen);
     $('#fCount').innerHTML = `${res.length} unplayed <span class="count">${L ? 'for level ' + L : 'at any level'}</span>`;
     $('#fList').innerHTML = res.length ? capped('f', res.map(c => scenRow(c, gm.has(c.key) ? ' · <span class="tag gm">GM\'d</span>' : ''))) : `<li class="empty">Nothing left at this level — impressive.</li>`;
   }
@@ -643,10 +653,10 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
       : `<li class="empty">No players yet — scan or paste their codes.</li>`;
 
     const L = +$('#tLevel').value || 0, S = $('#tSeason').value;
-    const pool = CATLIST.filter(c => fitsLevel(c, L) && (!S || String(c.season) === S)).sort(sortScen);
+    const pool = CATLIST.filter(c => !c.retired && fitsLevel(c, L) && inSeason(c, S)).sort(sortScen);
     const free = [], one = [];
     pool.forEach(c => {
-      const who = players.filter(p => p.set.has(c.key)).map(p => p.name);
+      const who = c.rep ? [] : players.filter(p => p.set.has(c.key)).map(p => p.name);
       if (!who.length) free.push(c); else if (who.length === 1) one.push([c, who[0]]);
     });
     if (!players.length) { $('#tCount').textContent = ''; $('#tFree').innerHTML = ''; $('#tOneWrap').hidden = true; return; }
@@ -823,8 +833,9 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
       $('#sName').value = t || ''; if (t) $('#sName').dataset.auto = '1'; else delete $('#sName').dataset.auto;
     }
     const role = document.querySelector('input[name=sRole]:checked').value;
-    if (others.some(h => h.repeatable)) $('#sRepeat').checked = true;
-    const lv = cat && cat.lmin != null ? ` · ${esc(lvls(cat))}` : '';
+    if (others.some(h => h.repeatable) || (cat && cat.rep)) $('#sRepeat').checked = true;
+    if (!editingS && isQuest(st.key) && $('#sType').value === 'Scenario') $('#sType').value = 'Quest';
+    const lv = (cat && cat.lmin != null ? ` · ${esc(lvls(cat))}` : '') + (cat && cat.retired ? ' · <b>retired</b> — no longer playable for credit' : '');
     if (role === 'player' && !$('#sRepeat').checked && others.some(h => h.role === 'player'))
       $('#dupWarn').innerHTML = `<div class="status s-bad" style="margin-top:10px">Already played ${esc(disp(st.key))}<small>${others.filter(h => h.role === 'player').map(h => esc(h.date) + ' · ' + esc(charName(h.charId))).join('<br>')}</small></div>`;
     else if (others.length) $('#dupWarn').innerHTML = `<p class="hint">${others.length} earlier record(s) for ${esc(disp(st.key))}${lv}.</p>`;
@@ -950,7 +961,6 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     if (d.spent) g.push(`<span class="gain down">−${gp(d.spent)} gp</span>`);
     if (d.acp) g.push(`<span class="gain up">${sign(d.acp)} AcP</span>`);
     d.rep.forEach(x => g.push(`<span class="gain ${num(x.n) < 0 ? 'down' : 'up'}">${esc(x.f)} ${sign(num(x.n))}</span>`));
-    if (num(s.xp) || num(s.gold)) {} // keep downtime implicit
     const dt = d.xp ? ` · ${fmtN(d.xp * 3)} days downtime` : '';
     return `<li class="item tap" data-hs="${s.id}">
       <div class="code">${esc(disp(s.key))}</div>
@@ -1076,7 +1086,7 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
   // the browser downloads the new files in the background, then we show the banner.
   // Tapping Update activates the new version and reloads. localStorage data is untouched.
   function initUpdater() {
-    let reg = null, waiting = null, reloading = false;
+    let reg = null, waiting = null, reloading = false, wantUpdate = false;
     const sw = navigator.serviceWorker;
     const askVersion = worker => new Promise(res => {
       if (!worker) return res(null);
@@ -1122,11 +1132,13 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
     $('#updCheck').onclick = () => check(true);
     $('#updNow').onclick = () => {
       $('#updNow').disabled = true; $('#updNow').textContent = 'Updating…';
+      wantUpdate = true;
       if (waiting) waiting.postMessage('SKIP_WAITING'); else location.reload();
     };
 
     if (!('serviceWorker' in navigator) || (location.protocol !== 'https:' && location.hostname !== 'localhost')) { $('#appVer').textContent = 'local copy'; return; }
-    sw.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+    // Only reload when the person tapped Update — never on first install.
+    sw.addEventListener('controllerchange', () => { if (wantUpdate && !reloading) { reloading = true; location.reload(); } });
     sw.register('sw.js').then(async r => {
       reg = r;
       if (reg.waiting && sw.controller) offer(reg.waiting);

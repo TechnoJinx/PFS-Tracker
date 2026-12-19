@@ -3,7 +3,7 @@
 //  every time you upload changed files. That's what tells
 //  installed copies there's a new version to offer.
 // ============================================================
-const VERSION = 'v5';
+const VERSION = 'v7';
 const CACHE = 'pfs-tracker-' + VERSION;
 const CORE = ['./', './index.html', './catalog.js'];   // app can't run without these
 const EXTRA = ['./manifest.json', './lib/qrcode.js', './lib/jsQR.js', './icon.svg', './icon-192.png', './icon-512.png'];
