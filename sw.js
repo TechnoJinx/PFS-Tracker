@@ -3,10 +3,10 @@
 //  every time you upload changed files. That's what tells
 //  installed copies there's a new version to offer.
 // ============================================================
-const VERSION = 'v9';
+const VERSION = 'v10';
 const CACHE = 'pfs-tracker-' + VERSION;
 const CORE = ['./', './index.html', './catalog.js'];   // app can't run without these
-const EXTRA = ['./manifest.json', './sync.js', './scan.js', './firebase-config.js', './lib/firebase.js', './lib/qrcode.js', './lib/jsQR.js', './icon.svg', './icon-192.png', './icon-512.png'];
+const EXTRA = ['./manifest.json', './sync.js', './scan.js', './firebase-config.js', './lib/firebase.js', './lib/qrcode.js', './lib/jsQR.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-48.png'];
 // Always fetched fresh when online, so editing your Firebase settings doesn't need a version bump.
 const NETWORK_FIRST = ['firebase-config.js'];
 
