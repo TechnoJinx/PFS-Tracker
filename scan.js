@@ -37,7 +37,7 @@
     },
     required: ['reputation', 'items_unlocked', 'boons', 'unreadable']
   };
-  const PROMPT = `This photo shows a Pathfinder Society (Second Edition) Chronicle Sheet — the reward record a GM gives each player after an adventure.
+  const PROMPT = `This photo (possibly taken at an angle, on a table) shows a Pathfinder Society (Second Edition) Chronicle Sheet — the reward record a GM gives each player after an adventure.
 Read it and return JSON matching the schema.
 - Copy values exactly as written, typed or handwritten. Leave a field out (or use an empty list) if it is blank, crossed out or not on the sheet. Never guess.
 - Numbers only, no "gp" or "XP". Gold can have decimals (e.g. 22.4).
@@ -48,7 +48,8 @@ Read it and return JSON matching the schema.
 - The date may be written in US order (MM/DD/YY); convert it to YYYY-MM-DD.`;
 
   // ---------- UI ----------
-  const btn = $('#scanBtnS'), file = $('#scanFile'), msg = $('#scanMsg');
+  const row = $('#scanBtnS'), msg = $('#scanMsg');
+  const camBtn = $('#scanCamBtn'), pickBtn = $('#scanPickBtn'), cam = $('#scanCam'), file = $('#scanFile');
   const configured = () => !!window.PFS_TEST_SCANNER || (window.PFS_FIREBASE_CONFIG && window.PFS_FIREBASE_CONFIG.apiKey && !/PASTE/.test(window.PFS_FIREBASE_CONFIG.apiKey));
   const say = (html, kind = '') => { msg.innerHTML = html ? `<div class="scanmsg ${kind}">${html}</div>` : ''; };
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,23 +57,26 @@ Read it and return JSON matching the schema.
   // Reset every time the Log session window opens.
   new MutationObserver(() => {
     if (!$('#sessionDlg').open) return;
-    btn.hidden = !configured(); say('');
+    row.hidden = !configured(); say('');
     document.querySelectorAll('#sessionForm .scanned').forEach(el => el.classList.remove('scanned'));
   }).observe($('#sessionDlg'), { attributes: true, attributeFilter: ['open'] });
   $('#sessionForm').addEventListener('input', e => { if (e.isTrusted && e.target.classList) e.target.classList.remove('scanned'); }); // only when the person edits
 
-  btn.onclick = () => { file.value = ''; file.click(); };
-  file.onchange = async () => {
-    const f = file.files && file.files[0]; if (!f) return;
-    btn.disabled = true; const label = btn.textContent; btn.textContent = 'Reading sheet…';
+  camBtn.onclick = () => { cam.value = ''; cam.click(); };
+  pickBtn.onclick = () => { file.value = ''; file.click(); };
+  async function handle(input, btn) {
+    const f = input.files && input.files[0]; if (!f) return;
+    camBtn.disabled = pickBtn.disabled = true; const label = btn.textContent; btn.textContent = 'Reading sheet…';
     say('Reading the chronicle sheet — this takes a few seconds…');
     try {
       const b64 = await shrink(f);
       const data = await read(b64);
       fill(data);
     } catch (e) { console.warn('[scan]', e); say(friendly(e), 'bad'); }
-    finally { btn.disabled = false; btn.textContent = label; file.value = ''; }
-  };
+    finally { camBtn.disabled = pickBtn.disabled = false; btn.textContent = label; input.value = ''; }
+  }
+  cam.onchange = () => handle(cam, camBtn);
+  file.onchange = () => handle(file, pickBtn);
 
   // Phone photos are huge; 2000px on the long side keeps text sharp and the upload small.
   async function shrink(f) {

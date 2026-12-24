@@ -109,7 +109,9 @@ dialog{overflow:auto}
 .after{font-size:.78rem;color:var(--muted);margin-top:5px;font-variant-numeric:tabular-nums}
 .items{font-size:.85rem;margin-top:5px;white-space:pre-wrap}
 .charbtns{display:flex;gap:8px;margin-top:10px}
-.scanbtn{width:100%;margin:2px 0 4px}
+.scanrow{margin:2px 0 4px}
+.scanrow[hidden]{display:none}
+.scanlabel{font-size:.8rem;color:var(--muted);margin-bottom:6px}
 .scanmsg{border-radius:10px;padding:10px 12px;margin-top:8px;font-size:.88rem;background:var(--bg);border:1px solid var(--line)}
 .scanmsg.ok{background:var(--okbg);border-color:transparent;color:var(--ok)}
 .scanmsg.warn{background:var(--warnbg);border-color:transparent;color:var(--warn)}
@@ -299,7 +301,15 @@ details.chron summary{cursor:pointer;font-weight:600;font-size:.92rem}
 <dialog id="sessionDlg">
   <form method="dialog" id="sessionForm">
     <h2 id="sessionTitle">Log session</h2>
-    <button type="button" class="btn ghost scanbtn" id="scanBtnS" hidden>Scan chronicle sheet (photo)</button>
+    <div class="scanrow" id="scanBtnS" hidden>
+      <div class="scanlabel">Fill from chronicle sheet</div>
+      <div class="btnrow">
+        <button type="button" class="btn" id="scanCamBtn">Take photo</button>
+        <button type="button" class="btn ghost" id="scanPickBtn">Choose photo</button>
+      </div>
+    </div>
+    <!-- capture opens the camera directly on phones; the other input opens the gallery / file picker -->
+    <input type="file" id="scanCam" accept="image/*" capture="environment" hidden>
     <input type="file" id="scanFile" accept="image/*" hidden>
     <div id="scanMsg"></div>
     <div class="row">
