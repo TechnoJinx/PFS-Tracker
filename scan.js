@@ -9,37 +9,37 @@
   const SCHEMA = {
     type: 'object',
     properties: {
-      scenario_code: { type: ['string', 'null'], description: 'Adventure number as printed, e.g. "4-14", "Quest 9", "Intro 1", "Bounty 5"' },
-      scenario_title: { type: ['string', 'null'] },
-      character_name: { type: ['string', 'null'] },
-      character_number: { type: ['string', 'null'], description: 'Organized Play # and character #, e.g. "79543-2001"' },
-      player_name: { type: ['string', 'null'] },
-      date: { type: ['string', 'null'], description: 'Session date as YYYY-MM-DD' },
-      gm_name: { type: ['string', 'null'] },
-      gm_number: { type: ['string', 'null'] },
-      event_name: { type: ['string', 'null'] },
-      event_code: { type: ['string', 'null'] },
-      gm_credit: { type: ['boolean', 'null'], description: 'true only if the sheet is marked as GM credit' },
-      xp_gained: { type: ['number', 'null'] },
-      treasure_bundles: { type: ['number', 'null'] },
-      gold_earned: { type: ['number', 'null'], description: 'Total gp gained this session (treasure bundles plus income earned), not a running total' },
-      gold_spent: { type: ['number', 'null'], description: 'Total cost of items bought this session' },
-      achievement_points: { type: ['number', 'null'] },
-      downtime_days: { type: ['number', 'null'] },
+      scenario_code: { type: 'string', description: 'Adventure number as printed, e.g. "4-14", "Quest 9", "Intro 1", "Bounty 5"' },
+      scenario_title: { type: 'string' },
+      character_name: { type: 'string' },
+      character_number: { type: 'string', description: 'Organized Play # and character #, e.g. "79543-2001"' },
+      player_name: { type: 'string' },
+      date: { type: 'string', description: 'Session date as YYYY-MM-DD' },
+      gm_name: { type: 'string' },
+      gm_number: { type: 'string' },
+      event_name: { type: 'string' },
+      event_code: { type: 'string' },
+      gm_credit: { type: 'boolean', description: 'true only if the sheet is marked as GM credit' },
+      xp_gained: { type: 'number' },
+      treasure_bundles: { type: 'number' },
+      gold_earned: { type: 'number', description: 'Total gp gained this session (treasure bundles plus income earned), not a running total' },
+      gold_spent: { type: 'number', description: 'Total cost of items bought this session' },
+      achievement_points: { type: 'number' },
+      downtime_days: { type: 'number' },
       reputation: { type: 'array', items: { type: 'object', properties: { faction: { type: 'string' }, points: { type: 'number' } }, required: ['faction', 'points'] } },
       items_unlocked: { type: 'array', items: { type: 'string' }, description: 'Items this chronicle makes available, each as "name (level, price)" if shown' },
       items_bought: { type: 'array', items: { type: 'string' } },
       items_sold: { type: 'array', items: { type: 'string' } },
       boons: { type: 'array', items: { type: 'string' } },
       conditions: { type: 'array', items: { type: 'string' } },
-      notes: { type: ['string', 'null'], description: 'Anything else worth keeping, e.g. GM notes written on the sheet' },
+      notes: { type: 'string', description: 'Anything else worth keeping, e.g. GM notes written on the sheet' },
       unreadable: { type: 'array', items: { type: 'string' }, description: 'Names of fields that were present but hard to read' }
     },
-    required: ['scenario_code', 'xp_gained', 'gold_earned', 'reputation', 'items_unlocked', 'boons', 'unreadable']
+    required: ['reputation', 'items_unlocked', 'boons', 'unreadable']
   };
   const PROMPT = `This photo shows a Pathfinder Society (Second Edition) Chronicle Sheet — the reward record a GM gives each player after an adventure.
 Read it and return JSON matching the schema.
-- Copy values exactly as written, typed or handwritten. Use null (or an empty list) for anything blank, crossed out or not on the sheet. Never guess.
+- Copy values exactly as written, typed or handwritten. Leave a field out (or use an empty list) if it is blank, crossed out or not on the sheet. Never guess.
 - Numbers only, no "gp" or "XP". Gold can have decimals (e.g. 22.4).
 - gold_earned is what this session added (gp gained, including income earned), not a starting or final total. gold_spent is the total cost of purchases listed on this sheet.
 - reputation: each faction and the reputation gained this session.
@@ -70,7 +70,7 @@ Read it and return JSON matching the schema.
       const b64 = await shrink(f);
       const data = await read(b64);
       fill(data);
-    } catch (e) { console.warn('[scan]', e); say(esc(friendly(e)), 'bad'); }
+    } catch (e) { console.warn('[scan]', e); say(friendly(e), 'bad'); }
     finally { btn.disabled = false; btn.textContent = label; file.value = ''; }
   };
 
@@ -105,18 +105,27 @@ Read it and return JSON matching the schema.
   }
 
   function friendly(e) {
-    const code = String((e && e.code) || ''), m = String((e && e.message) || '') + ' ' + JSON.stringify((e && e.customErrorData) || '');
-    if (code === 'bad-image') return e.message;
+    const code = String((e && e.code) || '').replace(/^AI\//, '');
+    const data = (e && e.customErrorData) || {};
+    const status = data.status;
+    // Google's own explanation, without the long URL the SDK puts in front of it
+    const why = String((e && e.message) || '').replace(/^.*?Error fetching from \S+:\s*/, '').replace(/^\[\d+[^\]]*\]\s*/, '').replace(/\s*\[\{.*$/, '').slice(0, 220);
+    const detail = why ? `<br><small>Google says: ${esc(why)}</small>` : '';
+    if (code === 'bad-image') return esc(e.message);
     if (code === 'not-configured') return 'Scanning needs your Firebase settings in firebase-config.js.';
-    if (/fetch-error|Failed to fetch|NetworkError|network/i.test(code + ' ' + (e && e.message)) || !navigator.onLine) return 'Couldn’t reach Gemini. Check your internet connection and try again.';
-    if (/api-not-enabled|API_NOT_ENABLED|has not been used|SERVICE_DISABLED/i.test(code + m))
-      return 'Gemini isn’t turned on yet. In the Firebase console open AI Services → AI Logic → Get started and choose the Gemini Developer API.';
-    if (/app.?check|appCheck|recaptcha|attestation/i.test(code + m))
-      return 'App Check blocked the request. Add your reCAPTCHA site key to firebase-config.js (see the setup steps), or set AI Logic to Unenforced in App Check.';
-    if (/quota|RESOURCE_EXHAUSTED|429|rate/i.test(code + m)) return 'The free Gemini limit is used up for now — try again later.';
-    if (/not.?found|404|model/i.test(m) && /model/i.test(m)) return 'That Gemini model isn’t available. Change geminiModel in firebase-config.js to a current Flash model.';
-    if (code === 'parse-failed' || /parse/i.test(code)) return "Couldn't read that sheet. Try a sharper photo: whole sheet in frame, flat, good light.";
-    return 'Scanning failed: ' + ((e && e.message) || code || 'unknown error');
+    if (code === 'api-not-enabled')
+      return 'Gemini isn’t turned on for this project yet. Firebase console → <b>AI Services → AI Logic → Get started</b>, choose <b>Gemini Developer API</b>. If you just did that, wait a few minutes and try again.';
+    if (status === 401 || status === 403 || /app.?check|attestation/i.test(why)) {
+      if (/app.?check|attestation|recaptcha/i.test(why)) return 'App Check blocked the request. In the Firebase console go to <b>App Check → APIs → Firebase AI Logic</b> and choose <b>Unenforce</b> (or add a reCAPTCHA key — ask Claude).' + detail;
+      return 'Google refused the request (permission).' + detail;
+    }
+    if (status === 404) return 'That Gemini model isn’t available. Change <b>geminiModel</b> in firebase-config.js to a current Flash model.' + detail;
+    if (status === 429 || /quota|RESOURCE_EXHAUSTED/i.test(why)) return 'The free Gemini limit is used up for now — try again later.' + detail;
+    if (status === 400) return 'Gemini rejected the request.' + detail;
+    if (status) return `Gemini error ${status}.` + detail;
+    if (code === 'parse-failed') return "Couldn't read that sheet. Try a sharper photo: whole sheet in frame, flat, good light.";
+    if (!navigator.onLine || /Failed to fetch|NetworkError|Load failed|network/i.test(why)) return 'Couldn’t reach Gemini. Check your internet connection and try again.';
+    return 'Scanning failed: ' + esc(why || code || 'unknown error');
   }
 
   // ---------- fill the Log session form ----------
