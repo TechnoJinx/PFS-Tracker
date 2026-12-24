@@ -171,7 +171,16 @@
   }
   $('#syncSignIn').onclick = e => act(e.target, () => backend.signIn(...creds()));
   $('#syncSignUp').onclick = e => act(e.target, () => backend.signUp(...creds()), 'Account created — syncing');
-  $('#syncGoogle').onclick = e => act(e.target, () => backend.google());
+  // Google uses a popup. Installed home-screen apps (and blocked popups) can leave it hanging silently,
+  // so say what's happening and give a way out instead of doing nothing.
+  const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  $('#syncGoogle').onclick = e => {
+    show('Opening Google sign-in… finish signing in in the window that opens.');
+    const hint = setTimeout(() => { if (!state.signedIn) show(standalone()
+      ? 'Still waiting for Google. The installed app sometimes can’t finish Google sign-in — open this site in your regular Chrome browser, sign in with Google there once, then reopen the app. Or use email and password.'
+      : 'Still waiting for Google. If no sign-in window appeared, your browser blocked the popup — allow popups for this site (icon at the right of the address bar) and try again.'); }, 12000);
+    act(e.target, () => backend.google()).finally(() => clearTimeout(hint));
+  };
   $('#syncReset').onclick = e => { const em = creds()[0]; if (!em) { show('Type your email above first, then tap Forgot password.'); return; } act(e.target, () => backend.reset(em), 'Password reset email sent'); };
   $('#syncSignOut').onclick = e => act(e.target, () => backend.signOut(), 'Signed out — data kept on this device');
   $('#syncNow').onclick = async e => { e.target.disabled = true; await flush(); const r = await reconcile(); e.target.disabled = false; if (r) APP.toast(r.pulled || r.pushed ? `Synced · ${r.pulled} in, ${r.pushed} out` : 'Already up to date'); };
