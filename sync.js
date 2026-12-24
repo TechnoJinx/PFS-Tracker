@@ -46,13 +46,33 @@
 
   // ---------- backend: Firebase, or a test double ----------
   let backend = null;
+  // Shared Firebase loader (also used by scan.js). Loads lib/firebase.js once, starts the app and App Check.
+  let fbPromise = null;
+  function loadFirebase() {
+    if (fbPromise) return fbPromise;
+    fbPromise = (async () => {
+      const cfg = window.PFS_FIREBASE_CONFIG;
+      if (!cfg || !cfg.apiKey || /PASTE/.test(cfg.apiKey) || !cfg.projectId) return null;
+      if (!window.FirebaseSDK) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/firebase.js'; s.onload = res; s.onerror = () => rej(new Error("Couldn't load lib/firebase.js — is it in the repo?")); document.head.appendChild(s); });
+      const F = window.FirebaseSDK;
+      const app = F.getApps().length ? F.getApp() : F.initializeApp(cfg);
+      if (cfg.recaptchaSiteKey && !/PASTE/.test(cfg.recaptchaSiteKey) && !window.__pfsAppCheck) {
+        try { window.__pfsAppCheck = F.initializeAppCheck(app, { provider: new F.ReCaptchaV3Provider(cfg.recaptchaSiteKey), isTokenAutoRefreshEnabled: true }); }
+        catch (e) { console.warn('[app-check]', e); }
+      }
+      return { F, app, cfg };
+    })();
+    fbPromise.catch(() => { fbPromise = null; });
+    return fbPromise;
+  }
+  window.PFS_LOAD_FIREBASE = loadFirebase;
+
   async function makeBackend() {
     if (window.PFS_TEST_BACKEND) return window.PFS_TEST_BACKEND;
-    const cfg = window.PFS_FIREBASE_CONFIG;
-    if (!cfg || !cfg.apiKey || /PASTE/.test(cfg.apiKey) || !cfg.projectId) return null;
-    if (!window.FirebaseSDK) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/firebase.js'; s.onload = res; s.onerror = () => rej(new Error("Couldn't load lib/firebase.js — is it in the repo?")); document.head.appendChild(s); });
-    const F = window.FirebaseSDK;
-    const app = F.initializeApp(cfg), auth = F.getAuth(app), fs = F.getFirestore(app);
+    const fb = await loadFirebase();
+    if (!fb) return null;
+    const { F, app } = fb;
+    const auth = F.getAuth(app), fs = F.getFirestore(app);
     const col = uid => F.collection(fs, 'users', uid, 'records');
     const docId = k => k.replace('/', '__');
     const fromDoc = d => { const v = d.data(); return { k: v.k, d: v.x ? null : (v.d || null), u: v.u || 0 }; };
