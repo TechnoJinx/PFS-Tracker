@@ -3,7 +3,7 @@
 //  every time you upload changed files. That's what tells
 //  installed copies there's a new version to offer.
 // ============================================================
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CACHE = 'pfs-tracker-' + VERSION;
 const CORE = ['./', './index.html', './catalog.js'];   // app can't run without these
 const EXTRA = ['./manifest.json', './sync.js', './scan.js', './firebase-config.js', './lib/firebase.js', './lib/qrcode.js', './lib/jsQR.js', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './favicon-48.png'];
