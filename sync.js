@@ -28,7 +28,8 @@
   setInterval(() => { if (state.signedIn && !state.busy) show(); }, 30000);
 
   const friendly = e => {
-    const c = (e && e.code) || '';
+    const c = String((e && e.code) || '').replace(/^firestore\//, '');
+    if (/database \(default\) does not exist|does not exist for project/i.test((e && e.message) || '')) return 'No Firestore database yet. Firebase console → Firestore Database → Create database.';
     return ({
       'auth/invalid-credential': 'Wrong email or password.', 'auth/wrong-password': 'Wrong email or password.',
       'auth/user-not-found': 'No account with that email — tap Create account.', 'auth/email-already-in-use': 'That email already has an account — tap Sign in.',
@@ -39,7 +40,10 @@
       'auth/unauthorized-domain': 'This website isn’t authorized in Firebase. Add it under Authentication → Settings → Authorized domains.',
       'auth/popup-blocked': 'The sign-in popup was blocked. Allow popups for this site, or use email and password.',
       'auth/popup-closed-by-user': 'Sign-in was cancelled.',
-      'permission-denied': 'Firestore rules are blocking access. Check the rules in the setup steps.',
+      'permission-denied': 'Firestore rules are blocking access. Publish the rules from the setup steps (Firestore Database → Rules).',
+      'not-found': 'No Firestore database yet. Firebase console → Firestore Database → Create database.',
+      'failed-precondition': 'Firestore isn’t ready. Firebase console → Firestore Database → Create database, then publish the rules.',
+      'timeout': 'Sync is taking too long — Firestore isn’t answering. Usually the Firestore database hasn’t been created yet, or its Rules weren’t published. Check those, then tap Sync now.',
       'unavailable': "Can't reach the sync server right now — will retry."
     })[c] || (e && e.message) || String(e);
   };
@@ -99,13 +103,15 @@
   }
 
   // ---------- sync engine ----------
+  // Firestore waits silently when it can't reach a database, so every call gets a time limit.
+  const limit = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('timeout'), { code: 'timeout' })), ms))]);
   // Full reconcile: pull everything, keep the newest of each record, push what the cloud is missing.
   async function reconcile() {
     if (!state.signedIn || state.busy) return;
     state.busy = true; state.error = ''; show();
     try {
       const uid = state.user.uid;
-      const remote = await backend.list(uid);
+      const remote = await limit(backend.list(uid), 20000);
       const pulled = APP.applyRemote(remote);
       const rmap = new Map(remote.map(r => [r.k, r.u || 0]));
       const push = APP.localRecords().filter(r => {
@@ -113,7 +119,7 @@
         if (ru === undefined) return !(r.k === 'settings/main' && !r.u && !r.d.opId && !r.d.myName); // skip empty untouched settings
         return r.u > ru;
       }).map(r => ({ ...r, u: r.u || Date.now() }));
-      if (push.length) await backend.write(uid, push);
+      if (push.length) await limit(backend.write(uid, push), 30000);
       state.lastSync = Date.now();
       if (pulled || push.length) console.log(`[sync] pulled ${pulled}, pushed ${push.length}`);
       return { pulled, pushed: push.length };
@@ -131,7 +137,7 @@
     if (!state.signedIn || !state.pending.size) return;
     const keys = new Set(state.pending); state.pending.clear();
     const recs = APP.localRecords().filter(r => keys.has(r.k));
-    try { await backend.write(state.user.uid, recs); state.lastSync = Date.now(); state.error = ''; }
+    try { await limit(backend.write(state.user.uid, recs), 30000); state.lastSync = Date.now(); state.error = ''; }
     catch (e) { keys.forEach(k => state.pending.add(k)); state.error = friendly(e); console.warn('[sync]', e); }
     show();
   }
